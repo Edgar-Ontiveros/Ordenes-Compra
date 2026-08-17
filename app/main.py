@@ -31,7 +31,7 @@ app = FastAPI(title="Procesador de Órdenes Outokumpu", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # MVP interno; ajustar en producción.
+    allow_origins=settings.cors_origins_list,  # "*" en dev; ORDENES_CORS_ORIGINS en prod.
     allow_methods=["*"],
     allow_headers=["*"],
 )

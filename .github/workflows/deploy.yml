@@ -1,0 +1,98 @@
+# Despliegue a producción: push a main → tests → build+push a ECR → deploy vía SSM.
+#
+# Autenticación por OIDC (sin llaves de AWS en el repo): asume el rol
+# GitHubActionsDeployRole-Ordenes, cuya trust policy solo acepta este repo con
+# environment "production" (restringido a la rama main en GitHub).
+#
+# La imagen se etiqueta con el SHA del commit (el ECR ordenes-api tiene tags
+# inmutables; no se usa "latest"). El contenedor corre en la EC2 en el puerto
+# local 127.0.0.1:8090 (ver deploy/docker-compose.prod.yml); el reverse proxy
+# del host lo publica como https://interprete.appsherinox.com.
+name: Deploy producción
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPO: 588301175237.dkr.ecr.us-east-1.amazonaws.com/ordenes-api
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Instalar dependencias
+        run: uv sync --frozen
+      - name: Pytest (los tests de samples/ se omiten solos si no están los archivos)
+        run: uv run pytest -q
+
+  deploy:
+    needs: tests
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Credenciales AWS vía OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::588301175237:role/GitHubActionsDeployRole-Ordenes
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login a ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build y push de la imagen (tag = SHA del commit)
+        run: |
+          IMAGE="$ECR_REPO:${{ github.sha }}"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - name: Desplegar en EC2 vía SSM (instancias tag Project=ordenes)
+        run: |
+          set -euo pipefail
+          IMAGE="$ECR_REPO:${{ github.sha }}"
+          COMPOSE_B64=$(base64 -w0 deploy/docker-compose.prod.yml)
+          SCRIPT_B64=$(sed -e "s|__IMAGE__|$IMAGE|" -e "s|__COMPOSE_B64__|$COMPOSE_B64|" \
+              deploy/remote-deploy.sh | base64 -w0)
+          PARAMS=$(jq -n --arg s "$SCRIPT_B64" \
+              '{commands: ["echo \($s) | base64 -d > /tmp/ordenes-deploy.sh",
+                           "bash /tmp/ordenes-deploy.sh"]}')
+
+          CID=$(aws ssm send-command \
+              --document-name AWS-RunShellScript \
+              --targets Key=tag:Project,Values=ordenes \
+              --comment "Deploy ordenes ${{ github.sha }}" \
+              --parameters "$PARAMS" \
+              --query Command.CommandId --output text)
+          echo "CommandId: $CID"
+
+          # Esperar el resultado en todas las instancias (hasta 10 min).
+          for i in $(seq 1 60); do
+            sleep 10
+            STATUSES=$(aws ssm list-command-invocations --command-id "$CID" \
+                --query 'CommandInvocations[].Status' --output text)
+            [ -z "$STATUSES" ] && continue  # aún no se registran invocaciones
+            echo "Estados: $STATUSES"
+            if echo "$STATUSES" | grep -qE 'Failed|Cancelled|TimedOut'; then
+              echo "::error::El despliegue falló en al menos una instancia"
+              aws ssm list-command-invocations --command-id "$CID" --details \
+                  --query 'CommandInvocations[].CommandPlugins[].Output' --output text
+              exit 1
+            fi
+            if ! echo "$STATUSES" | tr '\t ' '\n' | grep -qvE '^Success$'; then
+              echo "Despliegue exitoso en todas las instancias"
+              aws ssm list-command-invocations --command-id "$CID" --details \
+                  --query 'CommandInvocations[].CommandPlugins[].Output' --output text
+              exit 0
+            fi
+          done
+          echo "::error::Timeout esperando el resultado del despliegue (¿hay instancias con tag Project=ordenes registradas en SSM?)"
+          exit 1

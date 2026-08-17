@@ -33,5 +33,13 @@ class Settings(BaseSettings):
     # COSTO en el xlsx: True => fórmula =F/D ; False => valor redondeado a 2 decimales.
     costo_as_formula: bool = False
 
+    # Orígenes CORS permitidos, separados por coma. "*" en desarrollo local;
+    # en producción se fija ORDENES_CORS_ORIGINS=https://interprete.appsherinox.com
+    cors_origins: str = "*"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
 
 settings = Settings()

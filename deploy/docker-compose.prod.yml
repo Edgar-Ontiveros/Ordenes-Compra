@@ -1,0 +1,15 @@
+# Compose de PRODUCCIÓN para la EC2 (instancias con tag Project=ordenes).
+# El workflow de GitHub Actions copia este archivo a /opt/ordenes/docker-compose.yml
+# vía SSM y lo levanta con un .env que define ORDENES_IMAGE=<ECR>:<sha del commit>.
+#
+# Puerto del host: 8090, mapeado SOLO a 127.0.0.1 — la app no se expone directo;
+# el reverse proxy del host (https://interprete.appsherinox.com) es quien publica.
+services:
+  ordenes-api:
+    image: ${ORDENES_IMAGE}
+    container_name: ordenes-api
+    ports:
+      - "127.0.0.1:8090:8000"
+    environment:
+      ORDENES_CORS_ORIGINS: "https://interprete.appsherinox.com"
+    restart: unless-stopped
