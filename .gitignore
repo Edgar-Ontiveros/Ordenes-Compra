@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.tmp_outputs/
+
+# Entorno
+.env
+
+# Documentos reales de prueba (solo locales, no versionados)
+samples/
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+
+# Editores
+.vscode/
+.idea/

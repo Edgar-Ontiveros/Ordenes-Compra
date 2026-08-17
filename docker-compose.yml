@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    image: ordenes-outokumpu:latest
+    ports:
+      - "8000:8000"
+    environment:
+      # Sobrescribe ajustes con prefijo ORDENES_ si hace falta.
+      ORDENES_MAX_UPLOAD_BYTES: "15728640"
+    restart: unless-stopped
