@@ -55,7 +55,7 @@ jobs:
           docker build -t "$IMAGE" .
           docker push "$IMAGE"
 
-      - name: Desplegar en EC2 vía SSM (instancias tag Project=ordenes)
+      - name: Desplegar en EC2 vía SSM (instancias tag OrdenesDeploy=true)
         run: |
           set -euo pipefail
           IMAGE="$ECR_REPO:${{ github.sha }}"
@@ -68,7 +68,7 @@ jobs:
 
           CID=$(aws ssm send-command \
               --document-name AWS-RunShellScript \
-              --targets Key=tag:Project,Values=ordenes \
+              --targets Key=tag:OrdenesDeploy,Values=true \
               --comment "Deploy ordenes ${{ github.sha }}" \
               --parameters "$PARAMS" \
               --query Command.CommandId --output text)
@@ -94,5 +94,5 @@ jobs:
               exit 0
             fi
           done
-          echo "::error::Timeout esperando el resultado del despliegue (¿hay instancias con tag Project=ordenes registradas en SSM?)"
+          echo "::error::Timeout esperando el resultado del despliegue (¿hay instancias con tag OrdenesDeploy=true registradas en SSM?)"
           exit 1

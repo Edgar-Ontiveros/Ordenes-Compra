@@ -1,15 +1,19 @@
-# Compose de PRODUCCIÓN para la EC2 (instancias con tag Project=ordenes).
+# Compose de PRODUCCIÓN para la EC2 (instancias con tag OrdenesDeploy=true).
 # El workflow de GitHub Actions copia este archivo a /opt/ordenes/docker-compose.yml
 # vía SSM y lo levanta con un .env que define ORDENES_IMAGE=<ECR>:<sha del commit>.
 #
-# Puerto del host: 8090, mapeado SOLO a 127.0.0.1 — la app no se expone directo;
-# el reverse proxy del host (https://interprete.appsherinox.com) es quien publica.
+# Puerto del host: 8090, expuesto en todas las interfaces A PROPÓSITO: la app se
+# publica vía CloudFront (que termina el TLS de https://interprete.appsherinox.com
+# y llega directo al origen en el 8090). El Security Group de la instancia debe
+# permitir el 8090 SOLO desde la prefix list administrada de CloudFront
+# (com.amazonaws.global.cloudfront.origin-facing) — nunca abierto a 0.0.0.0/0.
+# No se usa el nginx del host (pertenece a otro stack y no se toca).
 services:
   ordenes-api:
     image: ${ORDENES_IMAGE}
     container_name: ordenes-api
     ports:
-      - "127.0.0.1:8090:8000"
+      - "8090:8000"
     environment:
       ORDENES_CORS_ORIGINS: "https://interprete.appsherinox.com"
     restart: unless-stopped
